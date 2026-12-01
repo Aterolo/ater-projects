@@ -1,0 +1,88 @@
+name: Build Ater Projects single HTML
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "Games.zip"
+      - "index.html"
+      - ".github/workflows/build-ater-projects.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Prepare single-file launcher
+        run: |
+          python3 - <<'PY'
+          import base64, io, os, zipfile
+          from pathlib import PurePosixPath
+
+          source = "Games.zip"
+          if not os.path.isfile(source):
+              raise SystemExit("Games.zip is missing. Upload Games.zip to the repository root, then run this workflow again.")
+
+          # Repack everything except the Minecraft folder, preserving folder paths.
+          filtered = io.BytesIO()
+          kept_html = 0
+          with zipfile.ZipFile(source, "r") as zin, zipfile.ZipFile(filtered, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zout:
+              for item in zin.infolist():
+                  name = item.filename.replace("\\", "/")
+                  parts = [p.lower() for p in PurePosixPath(name).parts]
+                  if "minecraft" in parts:
+                      continue
+                  if item.is_dir():
+                      zout.writestr(item, b"")
+                      continue
+                  data = zin.read(item.filename)
+                  zout.writestr(item, data)
+                  if name.lower().endswith((".html", ".htm")):
+                      kept_html += 1
+
+          archive_b64 = base64.b64encode(filtered.getvalue()).decode("ascii")
+          with open("index.html", "r", encoding="utf-8") as f:
+              html = f.read()
+
+          marker = "render();\n})();"
+          if marker not in html:
+              raise SystemExit("Could not find the launcher startup marker in index.html.")
+          boot = """
+          // Auto-load the embedded game archive. The archive is inside this one HTML file.
+          (async () => {
+            try {
+              const encoded = document.getElementById('ater-embedded-games').textContent.trim();
+              const binary = atob(encoded);
+              const bytes = new Uint8Array(binary.length);
+              for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+              const embeddedFile = new File([bytes], 'Ater-Projects-Games.zip', {type:'application/zip'});
+              await importFiles([embeddedFile]);
+              toast('Embedded game library loaded');
+            } catch (err) {
+              toast('Embedded library error: ' + err.message);
+            }
+          })();
+          render();
+          })();
+          """
+          html = html.replace(marker, boot, 1)
+          html = html.replace("</body>", '<script type="application/octet-stream" id="ater-embedded-games">' + archive_b64 + '</script>\\n</body>')
+          os.makedirs("dist", exist_ok=True)
+          with open("dist/Ater-Projects.html", "w", encoding="utf-8") as f:
+              f.write(html)
+          print(f"Built one HTML file with {kept_html} HTML/HTM entries; Minecraft paths excluded.")
+          print(f"Output size: {os.path.getsize('dist/Ater-Projects.html') / (1024*1024):.1f} MiB")
+          PY
+
+      - name: Upload standalone HTML
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ater-Projects-single-HTML
+          path: dist/Ater-Projects.html
+          if-no-files-found: error
+          retention-days: 30
