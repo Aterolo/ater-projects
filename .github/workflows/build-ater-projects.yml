@@ -71,7 +71,7 @@ jobs:
           })();
           """
           html = html.replace(marker, boot, 1)
-          html = html.replace("</body>", '<script type="application/octet-stream" id="ater-embedded-games">' + archive_b64 + '</script>\\n</body>')
+          html = html.replace("<script>\\n(()=>", '<script type="application/octet-stream" id="ater-embedded-games">' + archive_b64 + '</script>\\n<script>\\n(()=>')
           os.makedirs("dist", exist_ok=True)
           with open("dist/Ater-Projects.html", "w", encoding="utf-8") as f:
               f.write(html)
